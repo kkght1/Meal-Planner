@@ -241,6 +241,10 @@
   @media(max-width:560px){.row2{grid-template-columns:1fr}.ing-row,.ing-col-head{grid-template-columns:1.5fr .7fr 1fr 22px}.ing-row .ri-cat{display:none}.ing-col-head .h-cat{display:none}}
   *:focus-visible{outline:2.5px solid var(--green);outline-offset:1px}
   @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+  .meal-label{font-size:9.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600;margin:7px 2px 2px;padding-top:5px;border-top:1px solid var(--line)}
+  .day-body>.meal-label:first-child{border-top:none;padding-top:0;margin-top:0}
+  .meal-chip{border:1px solid var(--line-strong);background:var(--surface);color:var(--muted);border-radius:20px;padding:0 6px;font-size:9.5px;font-weight:600;line-height:1.6;margin-right:5px;cursor:pointer;font-family:var(--body)}
+  .meal-chip:hover{border-color:var(--ink);color:var(--ink)}
 </style>
 </head>
 <body>
@@ -443,6 +447,8 @@ const STAPLES=[["olive oil","Pantry"],["salt","Spices"],["black pepper","Spices"
 const DOW=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
 const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const MEALS=[["breakfast","Breakfast"],["lunch","Lunch"],["dinner","Dinner"],["snack","Snack"]];
+function inferMeal(r){const t=((r&&r.tags)||[]).map(x=>x.toLowerCase());if(t.includes("breakfast"))return"breakfast";if(t.includes("lunch"))return"lunch";if(t.includes("snack"))return"snack";return"dinner";}
 const UNICODE_FRAC={'½':0.5,'⅓':0.333,'⅔':0.667,'¼':0.25,'¾':0.75,'⅕':0.2,'⅖':0.4,'⅗':0.6,'⅘':0.8,'⅙':0.167,'⅛':0.125,'⅜':0.375,'⅝':0.625,'⅞':0.875};
 const UNITS=['cups','cup','tablespoons','tablespoon','tbsp','tbsps','teaspoons','teaspoon','tsp','tsps','grams','gram','g','kg','kilograms','kilogram','ml','milliliters','millilitres','l','liters','litres','liter','litre','oz','ounces','ounce','lbs','lb','pounds','pound','cloves','clove','cans','can','bunches','bunch','pinch','pinches','slices','slice','sticks','stick','heads','head','handful','handfuls','sprigs','sprig','stalks','stalk','pieces','piece','packages','package','pkg','jars','jar','bottles','bottle','sheets','sheet'];
 
@@ -520,13 +526,19 @@ function renderBoard(){
   const today=iso(new Date());
   $("board").innerHTML=weekDates().map(d=>{
     const key=iso(d),items=DB.plan[key]||[],isToday=key===today;
-    const body=items.length?items.map(it=>{
-      const r=recipeById(it.recipeId);if(!r)return"";
-      return `<div class="placed ${r.type==="family"?"fam":"mag"}" draggable="true" data-uid="${it.uid}" data-date="${key}">
-        <div class="pn">${r.freezer?'<span class="frost-badge">❄</span>':''}<span>${esc(r.name)}</span></div>
-        <div class="pmeta">${r.type==="family"?"Family":"Maggie"}${r.freezer?" · stash":""}</div>
-        <button class="x" data-uid="${it.uid}" data-date="${key}" aria-label="Remove">×</button></div>`;
-    }).join(""):'<div class="muted" style="font-size:11.5px;padding:4px 2px">Empty</div>';
+    let body="";
+    if(items.length){
+      const groups={};
+      items.forEach(it=>{const r=recipeById(it.recipeId);if(!r)return;const m=it.meal||inferMeal(r);(groups[m]=groups[m]||[]).push({it,r});});
+      MEALS.forEach(([m,label])=>{
+        const g=groups[m];if(!g||!g.length)return;
+        body+=`<div class="meal-label">${label}</div>`;
+        body+=g.map(({it,r})=>`<div class="placed ${r.type==="family"?"fam":"mag"}" draggable="true" data-uid="${it.uid}" data-date="${key}">
+          <div class="pn">${r.freezer?'<span class="frost-badge">❄</span>':''}<span>${esc(r.name)}</span></div>
+          <div class="pmeta"><button class="meal-chip" data-uid="${it.uid}" data-date="${key}" title="Change meal">${label}</button>${r.type==="family"?"Family":"Maggie"}${r.freezer?" · stash":""}</div>
+          <button class="x" data-uid="${it.uid}" data-date="${key}" aria-label="Remove">×</button></div>`).join("");
+      });
+    }else body='<div class="muted" style="font-size:11.5px;padding:4px 2px">Empty</div>';
     return `<div class="day ${placing?"placeable":""}" data-date="${key}">
       <div class="day-head ${isToday?"is-today":""}"><div class="dow">${DOW[(d.getDay()+6)%7]}${isToday?" · Today":""}</div><div class="dnum">${MON[d.getMonth()]} ${d.getDate()}</div></div>
       <div class="day-body">${body}</div>
@@ -540,6 +552,7 @@ function renderBoard(){
   });
   $("board").querySelectorAll(".day-add").forEach(b=>b.addEventListener("click",()=>{if(placing)placeMeal(b.dataset.date,placing);else alert("Pick up a recipe first: tap one in the strip above (or the Recipes tab), then tap a day.");}));
   $("board").querySelectorAll(".placed .x").forEach(x=>x.addEventListener("click",e=>{e.stopPropagation();removeMeal(x.dataset.date,x.dataset.uid);}));
+  $("board").querySelectorAll(".meal-chip").forEach(c=>c.addEventListener("click",e=>{e.stopPropagation();cycleMeal(c.dataset.date,c.dataset.uid);}));
   $("board").querySelectorAll(".placed").forEach(p=>p.addEventListener("dragstart",e=>{e.dataTransfer.setData("text/plain",JSON.stringify({src:"plan",uid:p.dataset.uid,from:p.dataset.date}));e.dataTransfer.effectAllowed="move";}));
 }
 
@@ -574,7 +587,8 @@ function setPlanMode(m){
 
 /* ---------- plan actions ---------- */
 function onDrop(e,date){let d;try{d=JSON.parse(e.dataTransfer.getData("text/plain"));}catch(_){return;}if(d.src==="rail")placeMeal(date,d.recipeId,true);else if(d.src==="plan")moveMeal(d.uid,d.from,date);}
-function placeMeal(date,recipeId,keep){(DB.plan[date]=DB.plan[date]||[]).push({uid:uid(),recipeId});if(!keep)clearPlacing();save();refreshPlan();renderShopping();}
+function placeMeal(date,recipeId,keep,meal){const r=recipeById(recipeId);(DB.plan[date]=DB.plan[date]||[]).push({uid:uid(),recipeId,meal:meal||inferMeal(r)});if(!keep)clearPlacing();save();refreshPlan();renderShopping();}
+function cycleMeal(date,u){const arr=DB.plan[date]||[],it=arr.find(x=>x.uid===u);if(!it)return;const order=["breakfast","lunch","dinner","snack"],cur=order.indexOf(it.meal||inferMeal(recipeById(it.recipeId)));it.meal=order[(cur+1)%order.length];save();refreshPlan();}
 function moveMeal(u,from,to){if(from===to)return;const arr=DB.plan[from]||[],i=arr.findIndex(x=>x.uid===u);if(i<0)return;const[it]=arr.splice(i,1);(DB.plan[to]=DB.plan[to]||[]).push(it);save();refreshPlan();renderShopping();}
 function removeMeal(date,u){const arr=DB.plan[date]||[],i=arr.findIndex(x=>x.uid===u);if(i<0)return;arr.splice(i,1);save();refreshPlan();renderShopping();}
 function refreshPlan(){if(planMode==="week")renderBoard();else renderMonth();updateShopCount();}
